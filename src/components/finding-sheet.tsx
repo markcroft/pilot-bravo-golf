@@ -19,6 +19,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { SeverityDot, StatusBadge } from "@/components/finding-badges";
+import { AiSummary } from "@/components/ai-summary";
 
 interface Props {
   findingId: string | null;
@@ -62,14 +63,15 @@ export function FindingSheet({ findingId, vehicle, inspections, captureView, onC
     if (!detail || !vehicle) return;
     setExporting(true);
     try {
-      const [{ buildFindingReport, reportFileName }, fresh] = await Promise.all([
+      const [{ buildFindingReport, reportFileName }, fresh, summary] = await Promise.all([
         import("@/lib/finding-report"),
         api.finding(detail.id),
+        api.findingSummary(detail.id).catch(() => null),
       ]);
       const inspection = fresh.inspection_id ? inspections.find((i) => i.id === fresh.inspection_id) ?? null : null;
       let viewSnapshot: string | null = null;
       try { viewSnapshot = captureView?.() ?? null; } catch { /* report works without it */ }
-      const bytes = await buildFindingReport({ finding: fresh, vehicle, inspection, viewSnapshot });
+      const bytes = await buildFindingReport({ finding: fresh, vehicle, inspection, viewSnapshot, summary: summary?.summary });
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
       const a = document.createElement("a");
       a.href = url;
@@ -181,6 +183,13 @@ export function FindingSheet({ findingId, vehicle, inspections, captureView, onC
               </SheetHeader>
 
               <div className="grid gap-5 px-4 pb-6">
+                <AiSummary
+                  key={detail.id}
+                  load={() => api.findingSummary(detail.id)}
+                  refreshKey={[detail.id, detail.title, detail.category, detail.severity, detail.status, detail.description, ...detail.notes.map((n) => n.id)].join("\u0000")}
+                  emptyText="Add details or a note and a summary will appear here."
+                />
+
                 <div className="grid grid-cols-2 gap-3">
                   <div className="grid gap-1.5">
                     <Label className="text-xs text-muted-foreground">Status</Label>

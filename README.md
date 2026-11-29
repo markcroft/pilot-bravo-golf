@@ -12,6 +12,7 @@ Runs entirely on Cloudflare Workers:
 | Worker `pilot-bravo-golf` | [Hono](https://hono.dev) API under `/api/*`, and serves the React app as static assets |
 | D1 `pilot-bravo-golf-db` | Vehicles, inspections, findings, photo metadata, notes |
 | R2 `pilot-bravo-golf-photos` | Photo files, keyed `vehicles/<vehicle>/findings/<finding>/<photo>` |
+| Workers AI (binding `AI`) | Finding and inspection summaries (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) |
 
 Frontend: React 19, Vite, Tailwind v4, [shadcn/ui](https://ui.shadcn.com) (new-york style,
 components in `src/components/ui`), and three.js via React Three Fiber / drei.
@@ -38,6 +39,12 @@ components in `src/components/ui`), and three.js via React Three Fiber / drei.
   status, details, a snapshot of the 3D view with the spot circled, all photos, and the full
   history. It's built in the browser with [pdf-lib](https://pdf-lib.js.org); text uses the
   standard PDF fonts, so non-Latin characters (e.g. Japanese) show as `?`.
+- **AI summaries**: each finding shows a short summary written by Workers AI from its type,
+  severity, status, details and notes. Pick an inspection in the Findings filter (or *Show
+  findings* in History) to see a summary of the whole inspection, covering its notes and every
+  finding logged during it. Summaries regenerate automatically after any change to what they're
+  built from (cached by a hash of the input, so unchanged records don't call the model again),
+  and the finding summary is included in the PDF report.
 - **Vehicle notes**: free-form notes per vehicle.
 - **Model library** (`/models`): browse the available 3D models.
 

@@ -19,5 +19,6 @@
   ],
   "r2_buckets": [
     { "binding": "PHOTOS", "bucket_name": "pilot-bravo-golf-photos" }
-  ]
+  ],
+  "ai": { "binding": "AI" }
 }

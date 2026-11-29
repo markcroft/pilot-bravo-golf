@@ -113,3 +113,12 @@ export interface FindingDetail extends Finding {
   notes: FindingNote[];
   events: FindingEvent[];
 }
+
+/** AI-generated summary of a finding (GET /api/findings/:id/summary) or a whole inspection
+ *  (GET /api/inspections/:id/summary). */
+export interface FindingSummary {
+  /** Null when there's nothing to summarize yet, or generation failed (see `error`). */
+  summary: string | null;
+  generated_at: string | null;
+  error?: string;
+}
