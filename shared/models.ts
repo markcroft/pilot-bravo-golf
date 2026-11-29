@@ -35,6 +35,18 @@ export const MODELS: ModelDef[] = [
     },
   },
   {
+    id: "t-38n",
+    name: "T-38N Talon",
+    kind: "aircraft",
+    description: "NASA's upgraded twin-jet trainer, white with blue stripe",
+    file: "/models/t-38n.glb",
+    attribution: {
+      author: "pilot-bravo-golf (procedural)",
+      license: "Original to this project",
+      url: "https://github.com/markcroft/pilot-bravo-golf/blob/main/scripts/build-t38n.mjs",
+    },
+  },
+  {
     id: "ground-vehicle",
     name: "Armored utility vehicle",
     kind: "ground",

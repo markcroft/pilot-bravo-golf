@@ -56,6 +56,7 @@ GLB can be added without tuning units.
 
 | Model | Source | License |
 | --- | --- | --- |
+| T-38N Talon | Built in code by `scripts/build-t38n.mjs` (run `node scripts/build-t38n.mjs` to regenerate) | Original to this project |
 | Twin turboprop aircraft | [Cesium Air](https://github.com/CesiumGS/cesium/tree/main/Apps/SampleData/models/CesiumAir) | Apache-2.0 (CesiumJS sample data) |
 | Armored utility vehicle | [Cesium GroundVehicle](https://github.com/CesiumGS/cesium/tree/main/Apps/SampleData/models/GroundVehicle) | Apache-2.0 (CesiumJS sample data) |
 | Box truck | [Cesium Milk Truck](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMilkTruck) | CC-BY-4.0 |
