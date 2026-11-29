@@ -1,5 +1,5 @@
 import type {
-  Finding, FindingDetail, FindingNote, Inspection, Photo, Vehicle, VehicleSummary,
+  Finding, FindingDetail, FindingNote, FindingSummary, Inspection, Photo, Vehicle, VehicleSummary,
 } from "@shared/types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -25,12 +25,16 @@ export const api = {
   startInspection: (vid: string, b: Partial<Inspection>) => req<Inspection>(`/vehicles/${vid}/inspections`, json("POST", b)),
   updateInspection: (id: string, b: Partial<Inspection>) => req<Inspection>(`/inspections/${id}`, json("PATCH", b)),
   deleteInspection: (id: string) => req(`/inspections/${id}`, json("DELETE")),
+  /** Regenerated on the server whenever the inspection, its findings or their notes have changed. */
+  inspectionSummary: (id: string) => req<FindingSummary>(`/inspections/${id}/summary`),
 
   findings: (vid: string) => req<Finding[]>(`/vehicles/${vid}/findings`),
   finding: (id: string) => req<FindingDetail>(`/findings/${id}`),
   createFinding: (vid: string, b: Partial<Finding>) => req<Finding>(`/vehicles/${vid}/findings`, json("POST", b)),
   updateFinding: (id: string, b: Partial<Finding>) => req<Finding>(`/findings/${id}`, json("PATCH", b)),
   deleteFinding: (id: string) => req(`/findings/${id}`, json("DELETE")),
+  /** Regenerated on the server whenever the finding's details or notes have changed. */
+  findingSummary: (id: string) => req<FindingSummary>(`/findings/${id}/summary`),
 
   uploadPhotos: (fid: string, files: File[], caption = "") => {
     const fd = new FormData();

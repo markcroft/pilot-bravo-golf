@@ -14,6 +14,7 @@ import { FindingFormDialog } from "@/components/finding-form-dialog";
 import { FindingSheet } from "@/components/finding-sheet";
 import { SeverityDot, StatusBadge } from "@/components/finding-badges";
 import { KindIcon } from "@/components/model-icon";
+import { AiSummary } from "@/components/ai-summary";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,9 @@ export function VehiclePage() {
   const [showPins, setShowPins] = useState(true);
   const [view, setView] = useState<{ preset: ViewPreset; nonce: number }>();
   const [startOpen, setStartOpen] = useState(false);
+  /** Bumped on every change to a finding, so the inspection summary refreshes. */
+  const [summaryRev, setSummaryRev] = useState(0);
+  const bump = () => setSummaryRev((n) => n + 1);
   const captureRef = useRef<CaptureView | null>(null);
 
   const load = useCallback(async () => {
@@ -71,6 +75,8 @@ export function VehiclePage() {
 
   const active = inspections.find((i) => i.status === "in_progress") ?? null;
   const model = vehicle ? getModel(vehicle.model_id) : null;
+
+  const filterInspection = filter.startsWith("insp:") ? inspections.find((i) => i.id === filter.slice(5)) ?? null : null;
 
   const visible = useMemo(() => {
     if (filter === "all") return findings;
@@ -99,6 +105,7 @@ export function VehiclePage() {
     setInspections((xs) => xs.map((i) => (i.id === f.inspection_id ? { ...i, finding_count: (i.finding_count ?? 0) + 1 } : i)));
     setPending(null);
     setSelectedId(f.id);
+    bump();
     if (filter !== "all" && !filter.startsWith("insp:")) setFilter("open");
   };
 
@@ -245,6 +252,15 @@ export function VehiclePage() {
                 </Select>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
+                {filterInspection && (
+                  <AiSummary
+                    key={filterInspection.id}
+                    className="m-3"
+                    load={() => api.inspectionSummary(filterInspection.id)}
+                    refreshKey={`${filterInspection.id}:${filterInspection.status}:${filterInspection.notes}:${summaryRev}`}
+                    emptyText="Log findings during this inspection and a summary of the whole inspection will appear here."
+                  />
+                )}
                 {visible.length === 0 ? (
                   <div className="grid justify-items-center gap-2 p-8 text-center text-sm text-muted-foreground">
                     <ClipboardList className="size-8" />
@@ -336,8 +352,8 @@ export function VehiclePage() {
         inspections={inspections}
         captureView={() => captureRef.current?.(selectedId) ?? null}
         onClose={() => setSelectedId(null)}
-        onChanged={(f) => setFindings((xs) => xs.map((x) => (x.id === f.id ? { ...x, ...f } : x)))}
-        onDeleted={(fid) => { setFindings((xs) => xs.filter((x) => x.id !== fid)); setSelectedId(null); load(); }}
+        onChanged={(f) => { setFindings((xs) => xs.map((x) => (x.id === f.id ? { ...x, ...f } : x))); bump(); }}
+        onDeleted={(fid) => { setFindings((xs) => xs.filter((x) => x.id !== fid)); setSelectedId(null); bump(); load(); }}
       />
       <StartInspectionDialog
         open={startOpen}
