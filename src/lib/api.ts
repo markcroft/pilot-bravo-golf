@@ -3,9 +3,10 @@ import type {
 } from "@shared/types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const actor = { "X-Actor": encodeURIComponent(inspectorName.get()) };
   const res = await fetch(`/api${path}`, {
     ...init,
-    headers: init?.body instanceof FormData ? init?.headers : { "Content-Type": "application/json", ...init?.headers },
+    headers: init?.body instanceof FormData ? { ...actor, ...init?.headers } : { "Content-Type": "application/json", ...actor, ...init?.headers },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);

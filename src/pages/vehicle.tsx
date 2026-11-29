@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import {
@@ -9,7 +9,7 @@ import type { Finding, Inspection, Vehicle } from "@shared/types";
 import { api, inspectorName } from "@/lib/api";
 import { categoryLabel, fmtDate, fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ModelViewer, type PickedPoint, type ViewPreset } from "@/components/model-viewer";
+import { ModelViewer, type CaptureView, type PickedPoint, type ViewPreset } from "@/components/model-viewer";
 import { FindingFormDialog } from "@/components/finding-form-dialog";
 import { FindingSheet } from "@/components/finding-sheet";
 import { SeverityDot, StatusBadge } from "@/components/finding-badges";
@@ -57,6 +57,7 @@ export function VehiclePage() {
   const [showPins, setShowPins] = useState(true);
   const [view, setView] = useState<{ preset: ViewPreset; nonce: number }>();
   const [startOpen, setStartOpen] = useState(false);
+  const captureRef = useRef<CaptureView | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -169,6 +170,7 @@ export function VehiclePage() {
               view={view}
               onPick={onPick}
               onSelect={setSelectedId}
+              captureRef={captureRef}
             >
               {/* Toolbar */}
               <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 p-3">
@@ -330,7 +332,9 @@ export function VehiclePage() {
       <FindingFormDialog vehicleId={id} point={pending} inspection={active} onClose={() => setPending(null)} onCreated={onCreated} />
       <FindingSheet
         findingId={selectedId}
+        vehicle={vehicle}
         inspections={inspections}
+        captureView={() => captureRef.current?.(selectedId) ?? null}
         onClose={() => setSelectedId(null)}
         onChanged={(f) => setFindings((xs) => xs.map((x) => (x.id === f.id ? { ...x, ...f } : x)))}
         onDeleted={(fid) => { setFindings((xs) => xs.filter((x) => x.id !== fid)); setSelectedId(null); load(); }}

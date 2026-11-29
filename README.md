@@ -30,6 +30,14 @@ components in `src/components/ui`), and three.js via React Three Fiber / drei.
   The History tab lists past inspections; pick one to see only its findings.
 - **Finding detail**: change status (Open / Monitoring / Repaired) and severity, view photos
   full size, add more photos, and keep a running notes thread.
+- **History**: every change to a finding (logged, status, severity, type, title, details,
+  photos and notes added or deleted) is recorded with when and who, and shown on the finding.
+  "Who" is the name entered on that device, not a verified login. Findings that existed before
+  history was added get a reconstructed history: when logged, photos, notes, and when repaired.
+- **PDF report**: the *PDF report* button on a finding downloads a report with its current
+  status, details, a snapshot of the 3D view with the spot circled, all photos, and the full
+  history. It's built in the browser with [pdf-lib](https://pdf-lib.js.org); text uses the
+  standard PDF fonts, so non-Latin characters (e.g. Japanese) show as `?`.
 - **Vehicle notes**: free-form notes per vehicle.
 - **Model library** (`/models`): browse the available 3D models.
 
@@ -83,7 +91,10 @@ Wrangler needs `CLOUDFLARE_API_TOKEN` (Workers Scripts, D1 and R2 edit permissio
 | GET/POST | `/api/vehicles/:id/inspections` | history / start |
 | PATCH/DELETE | `/api/inspections/:id` | complete, edit, delete (findings are kept) |
 | GET/POST | `/api/vehicles/:id/findings` | list / create (with 3D position + normal) |
-| GET/PATCH/DELETE | `/api/findings/:id` | detail includes photos and notes |
+| GET/PATCH/DELETE | `/api/findings/:id` | detail includes photos, notes and `events` (history) |
 | POST | `/api/findings/:id/photos` | multipart `file` (repeatable), stored in R2 |
 | GET/DELETE | `/api/photos/:id` | streams the image from R2 |
 | POST | `/api/findings/:id/notes`, DELETE `/api/notes/:id` | |
+
+Requests that change a finding may send an `X-Actor` header (URI-encoded name); it's recorded
+in the finding's history. The app sends the name remembered on the device.

@@ -28,6 +28,17 @@ async function update(db: D1Database, table: string, rowId: string, fields: Row)
   await db.prepare(sql).bind(...keys.map((k) => fields[k] as never), rowId).run();
 }
 
+/** Who made the change: the name the client remembers for this device (not authenticated). */
+const actorOf = (c: { req: { header: (k: string) => string | undefined } }) => {
+  try { return decodeURIComponent(c.req.header("X-Actor") ?? "").trim().slice(0, 120); } catch { return ""; }
+};
+
+function eventStmt(db: D1Database, findingId: string, type: string, from: unknown, to: unknown, actor: string, at = now()) {
+  return db.prepare(
+    "INSERT INTO finding_events (id, finding_id, type, from_value, to_value, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind(id(), findingId, type, from == null ? null : String(from), to == null ? null : String(to), actor, at);
+}
+
 app.onError((err, c) => {
   console.error(err);
   return c.json({ error: err.message || "Internal error" }, 500);
@@ -89,6 +100,7 @@ app.delete("/vehicles/:id", async (c) => {
   if (results.length) await c.env.PHOTOS.delete(results.map((r) => r.r2_key));
   const db = c.env.DB;
   await db.batch([
+    db.prepare("DELETE FROM finding_events WHERE finding_id IN (SELECT id FROM findings WHERE vehicle_id = ?)").bind(vid),
     db.prepare("DELETE FROM finding_notes WHERE finding_id IN (SELECT id FROM findings WHERE vehicle_id = ?)").bind(vid),
     db.prepare("DELETE FROM photos WHERE finding_id IN (SELECT id FROM findings WHERE vehicle_id = ?)").bind(vid),
     db.prepare("DELETE FROM findings WHERE vehicle_id = ?").bind(vid),
@@ -165,11 +177,15 @@ app.post("/vehicles/:id/findings", async (c) => {
     status: "open", description: String(b.description ?? ""),
     created_at: now(),
   };
-  await c.env.DB.prepare(
-    `INSERT INTO findings (id, vehicle_id, inspection_id, title, category, severity, status, description,
-       pos_x, pos_y, pos_z, nrm_x, nrm_y, nrm_z, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(row.id, row.vehicle_id, row.inspection_id, row.title, row.category, row.severity, row.status,
-    row.description, ...nums, row.created_at).run();
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare(
+      `INSERT INTO findings (id, vehicle_id, inspection_id, title, category, severity, status, description,
+         pos_x, pos_y, pos_z, nrm_x, nrm_y, nrm_z, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(row.id, row.vehicle_id, row.inspection_id, row.title, row.category, row.severity, row.status,
+      row.description, ...nums, row.created_at),
+    eventStmt(db, row.id, "created", null, row.severity, actorOf(c), row.created_at),
+  ]);
   return c.json({ ...row, pos_x: nums[0], pos_y: nums[1], pos_z: nums[2], nrm_x: nums[3], nrm_y: nums[4], nrm_z: nums[5], resolved_at: null, photo_count: 0, note_count: 0 }, 201);
 });
 
@@ -178,11 +194,12 @@ app.get("/findings/:id", async (c) => {
   const fid = c.req.param("id");
   const f = await db.prepare("SELECT * FROM findings WHERE id = ?").bind(fid).first();
   if (!f) return c.json({ error: "Not found" }, 404);
-  const [photos, notes] = await Promise.all([
+  const [photos, notes, events] = await Promise.all([
     db.prepare("SELECT id, finding_id, content_type, size, caption, created_at FROM photos WHERE finding_id = ? ORDER BY created_at").bind(fid).all(),
     db.prepare("SELECT * FROM finding_notes WHERE finding_id = ? ORDER BY created_at").bind(fid).all(),
+    db.prepare("SELECT * FROM finding_events WHERE finding_id = ? ORDER BY created_at, rowid").bind(fid).all(),
   ]);
-  return c.json({ ...f, photos: photos.results, notes: notes.results } as unknown as FindingDetail);
+  return c.json({ ...f, photos: photos.results, notes: notes.results, events: events.results } as unknown as FindingDetail);
 });
 
 app.patch("/findings/:id", async (c) => {
@@ -193,8 +210,20 @@ app.patch("/findings/:id", async (c) => {
     if (!STATUSES.includes(String(fields.status))) return c.json({ error: "Bad status" }, 400);
     fields.resolved_at = fields.status === "repaired" ? now() : null;
   }
-  await update(c.env.DB, "findings", c.req.param("id"), fields);
-  const f = await c.env.DB.prepare("SELECT * FROM findings WHERE id = ?").bind(c.req.param("id")).first();
+  const db = c.env.DB;
+  const fid = c.req.param("id");
+  const before = await db.prepare("SELECT * FROM findings WHERE id = ?").bind(fid).first<Row>();
+  if (!before) return c.json({ error: "Not found" }, 404);
+  // Only log fields that actually changed (status also resets resolved_at, which isn't logged on its own).
+  const changed = (["title", "category", "severity", "status", "description"] as const)
+    .filter((k) => fields[k] !== undefined && String(fields[k]) !== String(before[k]));
+  if (!changed.length) return c.json(before);
+  if (!changed.includes("status")) delete fields.resolved_at;
+  const actor = actorOf(c);
+  const at = now();
+  await update(db, "findings", fid, fields);
+  await db.batch(changed.map((k) => eventStmt(db, fid, k, before[k], fields[k], actor, at)));
+  const f = await db.prepare("SELECT * FROM findings WHERE id = ?").bind(fid).first();
   return c.json(f);
 });
 
@@ -204,6 +233,7 @@ app.delete("/findings/:id", async (c) => {
   const { results } = await db.prepare("SELECT r2_key FROM photos WHERE finding_id = ?").bind(fid).all<{ r2_key: string }>();
   if (results.length) await c.env.PHOTOS.delete(results.map((r) => r.r2_key));
   await db.batch([
+    db.prepare("DELETE FROM finding_events WHERE finding_id = ?").bind(fid),
     db.prepare("DELETE FROM finding_notes WHERE finding_id = ?").bind(fid),
     db.prepare("DELETE FROM photos WHERE finding_id = ?").bind(fid),
     db.prepare("DELETE FROM findings WHERE id = ?").bind(fid),
@@ -228,9 +258,13 @@ app.post("/findings/:id/photos", async (c) => {
     const key = `vehicles/${finding.vehicle_id}/findings/${fid}/${pid}`;
     await c.env.PHOTOS.put(key, file.stream(), { httpMetadata: { contentType: file.type } });
     const row = { id: pid, finding_id: fid, content_type: file.type, size: file.size, caption, created_at: now() };
-    await c.env.DB.prepare(
-      "INSERT INTO photos (id, finding_id, r2_key, content_type, size, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).bind(pid, fid, key, row.content_type, row.size, row.caption, row.created_at).run();
+    const db = c.env.DB;
+    await db.batch([
+      db.prepare(
+        "INSERT INTO photos (id, finding_id, r2_key, content_type, size, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).bind(pid, fid, key, row.content_type, row.size, row.caption, row.created_at),
+      eventStmt(db, fid, "photo_added", null, pid, actorOf(c), row.created_at),
+    ]);
     created.push(row);
   }
   return c.json(created, 201);
@@ -251,10 +285,14 @@ app.get("/photos/:id", async (c) => {
 });
 
 app.delete("/photos/:id", async (c) => {
-  const p = await c.env.DB.prepare("SELECT r2_key FROM photos WHERE id = ?").bind(c.req.param("id")).first<{ r2_key: string }>();
+  const db = c.env.DB;
+  const p = await db.prepare("SELECT r2_key, finding_id FROM photos WHERE id = ?").bind(c.req.param("id")).first<{ r2_key: string; finding_id: string }>();
   if (!p) return c.json({ error: "Not found" }, 404);
   await c.env.PHOTOS.delete(p.r2_key);
-  await c.env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(c.req.param("id")).run();
+  await db.batch([
+    db.prepare("DELETE FROM photos WHERE id = ?").bind(c.req.param("id")),
+    eventStmt(db, p.finding_id, "photo_removed", c.req.param("id"), null, actorOf(c)),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -264,13 +302,24 @@ app.post("/findings/:id/notes", async (c) => {
   const body = String(b.body ?? "").trim();
   if (!body) return c.json({ error: "Note is empty" }, 400);
   const row = { id: id(), finding_id: c.req.param("id"), author: String(b.author ?? "").trim(), body, created_at: now() };
-  await c.env.DB.prepare("INSERT INTO finding_notes (id, finding_id, author, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(row.id, row.finding_id, row.author, row.body, row.created_at).run();
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("INSERT INTO finding_notes (id, finding_id, author, body, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(row.id, row.finding_id, row.author, row.body, row.created_at),
+    eventStmt(db, row.finding_id, "note_added", null, row.body, row.author || actorOf(c), row.created_at),
+  ]);
   return c.json(row, 201);
 });
 
 app.delete("/notes/:id", async (c) => {
-  await c.env.DB.prepare("DELETE FROM finding_notes WHERE id = ?").bind(c.req.param("id")).run();
+  // The note's text stays in the history, so the report still shows what was said.
+  const db = c.env.DB;
+  const n = await db.prepare("SELECT finding_id, body FROM finding_notes WHERE id = ?").bind(c.req.param("id")).first<{ finding_id: string; body: string }>();
+  if (!n) return c.json({ ok: true });
+  await db.batch([
+    db.prepare("DELETE FROM finding_notes WHERE id = ?").bind(c.req.param("id")),
+    eventStmt(db, n.finding_id, "note_removed", n.body, null, actorOf(c)),
+  ]);
   return c.json({ ok: true });
 });
 

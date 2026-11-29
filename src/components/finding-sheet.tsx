@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Camera, ImagePlus, Loader2, Send, Trash2 } from "lucide-react";
-import { SEVERITIES, STATUSES, type Finding, type FindingDetail, type FindingStatus, type Inspection, type Severity } from "@shared/types";
+import { Camera, FileDown, History, ImagePlus, Loader2, Send, Trash2 } from "lucide-react";
+import { SEVERITIES, STATUSES, type Finding, type FindingDetail, type FindingStatus, type Inspection, type Severity, type Vehicle } from "@shared/types";
 import { api, inspectorName } from "@/lib/api";
 import { categoryLabel, fmtDate, fmtDateTime } from "@/lib/format";
+import { historyLines } from "@/lib/history";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -21,19 +22,23 @@ import { SeverityDot, StatusBadge } from "@/components/finding-badges";
 
 interface Props {
   findingId: string | null;
+  vehicle: Vehicle | null;
   inspections: Inspection[];
+  /** Returns an image of the 3D view (focused on this finding) for the PDF, if available. */
+  captureView?: () => string | null;
   onClose: () => void;
   onChanged: (f: Partial<Finding> & { id: string }) => void;
   onDeleted: (id: string) => void;
 }
 
-export function FindingSheet({ findingId, inspections, onClose, onChanged, onDeleted }: Props) {
+export function FindingSheet({ findingId, vehicle, inspections, captureView, onClose, onChanged, onDeleted }: Props) {
   const [detail, setDetail] = useState<FindingDetail | null>(null);
   const [noteBody, setNoteBody] = useState("");
   const [author, setAuthor] = useState(inspectorName.get());
   const [uploading, setUploading] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [descDraft, setDescDraft] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async (id: string) => {
     try {
@@ -44,6 +49,41 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
       toast.error((e as Error).message);
     }
   }, []);
+
+  /** Pulls the latest events after a change, keeping any unsaved edits on screen. */
+  const refreshHistory = useCallback(async (id: string) => {
+    try {
+      const d = await api.finding(id);
+      setDetail((cur) => (cur && cur.id === id ? { ...cur, events: d.events } : cur));
+    } catch { /* history will refresh next time the finding opens */ }
+  }, []);
+
+  const exportPdf = async () => {
+    if (!detail || !vehicle) return;
+    setExporting(true);
+    try {
+      const [{ buildFindingReport, reportFileName }, fresh] = await Promise.all([
+        import("@/lib/finding-report"),
+        api.finding(detail.id),
+      ]);
+      const inspection = fresh.inspection_id ? inspections.find((i) => i.id === fresh.inspection_id) ?? null : null;
+      let viewSnapshot: string | null = null;
+      try { viewSnapshot = captureView?.() ?? null; } catch { /* report works without it */ }
+      const bytes = await buildFindingReport({ finding: fresh, vehicle, inspection, viewSnapshot });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = reportFileName(fresh, vehicle);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      toast.error(`Couldn't create the PDF: ${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     setDetail(null);
@@ -56,6 +96,7 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
       const f = await api.updateFinding(detail.id, b);
       setDetail({ ...detail, ...f });
       onChanged(f);
+      refreshHistory(detail.id);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -69,6 +110,7 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
       const next = { ...detail, photos: [...detail.photos, ...photos] };
       setDetail(next);
       onChanged({ id: detail.id, photo_count: next.photos.length });
+      refreshHistory(detail.id);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -83,6 +125,7 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
     setDetail(next);
     onChanged({ id: detail.id, photo_count: next.photos.length });
     setLightbox(null);
+    refreshHistory(detail.id);
   };
 
   const addNote = async (e: React.FormEvent) => {
@@ -94,6 +137,7 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
       setDetail({ ...detail, notes: [...detail.notes, n] });
       onChanged({ id: detail.id, note_count: detail.notes.length + 1 });
       setNoteBody("");
+      refreshHistory(detail.id);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -122,7 +166,12 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
           ) : (
             <>
               <SheetHeader className="pr-10">
-                <div className="flex items-center gap-2"><StatusBadge status={detail.status} /></div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={detail.status} />
+                  <Button size="sm" variant="outline" className="ml-auto h-7" onClick={exportPdf} disabled={exporting || !vehicle}>
+                    {exporting ? <Loader2 className="animate-spin" /> : <FileDown />}PDF report
+                  </Button>
+                </div>
                 <SheetTitle className="text-lg">{detail.title}</SheetTitle>
                 <SheetDescription>
                   {categoryLabel(detail.category)} · found {fmtDate(detail.created_at)}
@@ -218,6 +267,7 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
                               await api.deleteNote(n.id);
                               setDetail({ ...detail, notes: detail.notes.filter((x) => x.id !== n.id) });
                               onChanged({ id: detail.id, note_count: detail.notes.length - 1 });
+                              refreshHistory(detail.id);
                             }}
                           >
                             <Trash2 className="size-3.5" />
@@ -234,6 +284,26 @@ export function FindingSheet({ findingId, inspections, onClose, onChanged, onDel
                       <Button type="submit" size="icon" disabled={!noteBody.trim()} aria-label="Add note"><Send /></Button>
                     </div>
                   </form>
+                </div>
+
+                <Separator />
+
+                <div className="grid gap-3">
+                  <h3 className="flex items-center gap-1.5 text-sm font-medium"><History className="size-4" />History ({detail.events.length})</h3>
+                  {detail.events.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No recorded history.</p>
+                  ) : (
+                    <ol className="relative ml-1 border-l pl-4">
+                      {historyLines(detail).map((l) => (
+                        <li key={l.id} className="relative mb-3 text-sm last:mb-0">
+                          <span className="absolute top-1.5 -left-[21px] size-2 rounded-full bg-muted-foreground ring-4 ring-background" />
+                          <p className="font-medium">{l.summary}</p>
+                          {l.body && <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{l.body}</p>}
+                          <p className="text-xs text-muted-foreground">{fmtDateTime(l.at)}{l.actor ? ` · ${l.actor}` : ""}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                 </div>
 
                 <Separator />

@@ -12,6 +12,9 @@ export interface PickedPoint {
   normal: [number, number, number];
 }
 
+/** Renders the current view to an image, circling the given finding if it's on screen. */
+export type CaptureView = (findingId?: string | null) => string | null;
+
 export type ViewPreset = "iso" | "front" | "back" | "left" | "right" | "top" | "bottom";
 
 interface Props {
@@ -25,6 +28,7 @@ interface Props {
   onSelect?: (id: string) => void;
   autoRotate?: boolean;
   interactive?: boolean;
+  captureRef?: React.RefObject<CaptureView | null>;
   children?: ReactNode;
 }
 
@@ -187,6 +191,40 @@ function CameraRig({ view, focus }: { view?: Props["view"]; focus?: THREE.Vector
   return null;
 }
 
+function Capturer({ findings, captureRef }: { findings: Finding[]; captureRef: React.RefObject<CaptureView | null> }) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    captureRef.current = (findingId) => {
+      gl.render(scene, camera);
+      const src = gl.domElement;
+      const out = document.createElement("canvas");
+      out.width = src.width;
+      out.height = src.height;
+      const ctx = out.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(src, 0, 0);
+      const f = findings.find((x) => x.id === findingId);
+      if (f) {
+        const p = new THREE.Vector3(f.pos_x, f.pos_y, f.pos_z).project(camera);
+        if (p.z < 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) {
+          const x = ((p.x + 1) / 2) * out.width;
+          const y = ((1 - p.y) / 2) * out.height;
+          const r = Math.max(out.width, out.height) * 0.03;
+          ctx.lineWidth = r * 0.22;
+          ctx.strokeStyle = "#ffffff";
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = r * 0.12;
+          ctx.strokeStyle = "#dc2626";
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+      return out.toDataURL("image/png");
+    };
+    return () => { captureRef.current = null; };
+  }, [gl, scene, camera, findings, captureRef]);
+  return null;
+}
+
 function Loader() {
   const { active, progress } = useProgress();
   if (!active) return null;
@@ -203,7 +241,7 @@ function Loader() {
 }
 
 export function ModelViewer({
-  model, findings = [], selectedId, placing, pending, view, onPick, onSelect, autoRotate, interactive = true, children,
+  model, findings = [], selectedId, placing, pending, view, onPick, onSelect, autoRotate, interactive = true, captureRef, children,
 }: Props) {
   const focus = useMemo(() => {
     const f = findings.find((x) => x.id === selectedId);
@@ -250,6 +288,7 @@ export function ModelViewer({
           target={[0, MODEL_SIZE * 0.15, 0]}
         />
         <CameraRig view={view} focus={focus} />
+        {captureRef && <Capturer findings={findings} captureRef={captureRef} />}
       </Canvas>
       <Loader />
       {children}
