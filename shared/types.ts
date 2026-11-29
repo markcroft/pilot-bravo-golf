@@ -93,7 +93,23 @@ export interface FindingNote {
   created_at: string;
 }
 
+export type FindingEventType =
+  | "created" | "status" | "severity" | "category" | "title" | "description"
+  | "photo_added" | "photo_removed" | "note_added" | "note_removed";
+
+/** One entry in a finding's append-only history. */
+export interface FindingEvent {
+  id: string;
+  finding_id: string;
+  type: FindingEventType;
+  from_value: string | null;
+  to_value: string | null;
+  actor: string;
+  created_at: string;
+}
+
 export interface FindingDetail extends Finding {
   photos: Photo[];
   notes: FindingNote[];
+  events: FindingEvent[];
 }
